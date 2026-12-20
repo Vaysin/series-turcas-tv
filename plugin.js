@@ -294,6 +294,7 @@ export async function home() {
 
   try {
     const html = await getPage(url);
+    log("HOME EJECUTADO: " + url);
     const items = extractItems(html, url, 60);
 
     if (!items.length) return [];
@@ -348,6 +349,7 @@ export async function browse(ref, cursor) {
 
   try {
     const html = await getPage(pageUrl);
+    log("BROWSE EJECUTADO: " + pageUrl);
     const items = extractItems(html, pageUrl, 60);
 
     return {
