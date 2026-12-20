@@ -7,7 +7,7 @@
   "entry": "plugin.js",
   "description": "Catálogo de series turcas, últimos capítulos y búsqueda de Series Turcas TV.",
   "author": "Local plugin",
-  "icon": "icon.png",
+  "icon": "https://github.com/Vaysin/series-turcas-tv/blob/main/Seriesturcas-logo.png",
   "hosts": [
     "kaj.seriesturcastv.to",
     "*.seriesturcastv.to"
