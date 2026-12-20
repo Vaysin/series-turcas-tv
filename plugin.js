@@ -419,7 +419,10 @@ if (!posterUrl) {
     if (posterUrl) break;
   }
 }
- const series = {
+ 
+  log("POSTER DETECTADO: " + posterUrl);
+ 
+  const series = {
   title,
   overview: descriptionMatch
     ? decodeEntities(descriptionMatch[1])
