@@ -228,7 +228,9 @@ function extractItems(html, pageUrl = BASE, limit = 100) {
       textOnly(inner);
 
     const item = makeItem(href, title, poster);
-
+    if (item && found.size < 2) {
+  log("ITEM COMPLETO: " + JSON.stringify(item));
+}  
     if (item && !found.has(item.ref)) {
       found.set(item.ref, item);
     }
@@ -417,19 +419,18 @@ if (!posterUrl) {
     if (posterUrl) break;
   }
 }
-
-
-  const series = {
+ const series = {
   title,
   overview: descriptionMatch
     ? decodeEntities(descriptionMatch[1])
     : "",
   poster: posterUrl || undefined,
   backdrop: posterUrl || undefined
+};
 
-  };
+log("SERIE COMPLETA: " + JSON.stringify(series));
 
-  const episodeList = [];
+const episodeList = [];
   const seen = new Set();
 
   const linkRe =
