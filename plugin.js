@@ -433,64 +433,60 @@ log("SERIE COMPLETA: " + JSON.stringify(series));
 const episodeList = [];
   const seen = new Set();
 
-  const linkRe =
-    /<a\b[^>]*href\s*=\s*(["'])(.*?)\1[^>]*>([\s\S]*?)<\/a>/gi;
+const linkRe =
+  /<a\b(?=[^>]*class\s*=\s*["'][^"']*\bepisod\b[^"']*["'])[^>]*href\s*=\s*(["'])(.*?)\1[^>]*>([\s\S]*?)<\/a>/gi;
 
-  let match;
+let match;
+let currentSeason = 1;
 
-  while ((match = linkRe.exec(html)) !== null) {
-    const episodeUrl = absoluteUrl(match[2], url);
-    const label = textOnly(match[3]);
+while ((match = linkRe.exec(html)) !== null) {
+  const episodeUrl = absoluteUrl(match[2], url);
+  const label = textOnly(match[3]);
 
-    const cleanLabel = label
-      .normalize("NFD")
-      .replace(/[\u0300-\u036f]/g, "")
-      .toLowerCase()
-      .trim();
+  const cleanLabel = label
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .trim();
 
-    const episodeText = (cleanLabel + " " + episodeUrl)
-      .normalize("NFD")
-      .replace(/[\u0300-\u036f]/g, "")
-      .toLowerCase();
-
-    if (
-      !episodeUrl ||
-      !isSiteUrl(episodeUrl) ||
-      episodeUrl === url ||
-      /^(capitulos?|subtitulado|doblado|audio)$/.test(cleanLabel) ||
-      !/(?:capitulo|episodio|episode|temporada)\D{0,12}\d+/i.test(
-        episodeText
-      )
-    ) {
-      continue;
-    }
-
-    if (seen.has(episodeUrl)) continue;
-    seen.add(episodeUrl);
-
-    const numberMatch = (
-      label + " " + episodeUrl
-    ).match(
-      /(?:cap[ií]tulo|episodio|episode)[^\d]{0,12}(\d+)/i
-    );
-
-    const number = numberMatch
-      ? parseInt(numberMatch[1], 10)
-      : episodeList.length + 1;
-
-    // "Capitulo 1 Temporada 1" -> "Capitulo 1"
-    const shownLabel = label
-      .replace(/\s*temporada\s*\d+/i, "")
-      .trim();
-
-    episodeList.push({
-      id: slugFrom(episodeUrl),
-      ref: episodeUrl,
-      title: shownLabel || "Capítulo " + number,
-      season: 1,
-      number
-    });
+  if (
+    !episodeUrl ||
+    !isSiteUrl(episodeUrl) ||
+    episodeUrl === url
+  ) {
+    continue;
   }
+
+  const numberMatch = label.match(
+    /(?:cap[ií]tulo|episodio|episode)[^\d]{0,12}(\d+)/i
+  );
+
+  if (!numberMatch) continue;
+
+  const seasonMatch = label.match(/temporada\s*(\d+)/i);
+
+  if (seasonMatch) {
+    currentSeason = parseInt(seasonMatch[1], 10);
+  }
+
+  if (seen.has(episodeUrl)) continue;
+  seen.add(episodeUrl);
+
+  const number = parseInt(numberMatch[1], 10);
+
+  const shownLabel = label
+    .replace(/\s*temporada\s*\d+/i, "")
+    .replace(/\s*FINAL\s*/i, "")
+    .trim();
+
+  episodeList.push({
+    id: slugFrom(episodeUrl),
+    ref: episodeUrl,
+    title: shownLabel || "Capítulo " + number,
+    season: currentSeason,
+    number
+  });
+}
 
   episodeList.sort((a, b) => a.number - b.number);
 
