@@ -233,7 +233,11 @@ function extractItems(html, pageUrl = BASE, limit = 100) {
       found.set(item.ref, item);
     }
   }
+log("HTML catálogo primeros 5000: " + html.slice(0, 5000));
 
+log("Primeras imágenes encontradas: " +
+  (html.match(/<img\b[^>]*>/gi) || []).slice(0, 5).join(" | ")
+);
   log(
     "extractItems: anchors=" + anchors +
     " conImagen=" + withImg +
