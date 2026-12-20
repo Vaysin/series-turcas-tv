@@ -393,7 +393,7 @@ if (!posterUrl) {
     if (posterUrl) break;
   }
 }
-  );
+
 
   const series = {
   title,
