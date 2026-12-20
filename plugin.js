@@ -73,11 +73,23 @@ function extractImage(img, pageUrl) {
     attr(img, "data-src"),
     attr(img, "data-original"),
     attr(img, "data-echo"),
+    attr(img, "data-lazy"),
+    attr(img, "data-thumb"),
+    attr(img, "data-bg"),
+    attr(img, "data-background"),
     attr(img, "data-lazy-srcset"),
     attr(img, "data-srcset"),
     attr(img, "srcset"),
     attr(img, "src")
   ];
+
+  // También buscar imágenes definidas mediante CSS.
+  const style = attr(img, "style");
+  const bg = style.match(
+    /background-image\s*:\s*url\(['"]?([^'")]+)['"]?\)/i
+  );
+
+  if (bg) candidates.unshift(bg[1]);
 
   for (const candidate of candidates) {
     if (!candidate) continue;
@@ -95,7 +107,6 @@ function extractImage(img, pageUrl) {
       return imageUrl;
     }
   }
-
   return "";
 }
 
@@ -184,15 +195,23 @@ function extractItems(html, pageUrl = BASE, limit = 100) {
     if (/capitulo|episodio|temporada/i.test(slug)) continue;
 
 const inner = match[3];
-const imgMatch = inner.match(/<img\b[^>]*>/i);
 
-// No considerar como serie un enlace sin imagen de portada.
-if (!imgMatch) continue;
+// Buscar imágenes en todas las etiquetas disponibles.
+const imageTags = inner.match(
+  /<(?:img|source)\b[^>]*>/gi
+) || [];
 
-const img = imgMatch[0];
-const openTag = match[0].slice(0, match[0].indexOf(">") + 1);
+let poster = "";
 
-const poster = extractImage(img, pageUrl);
+for (const img of imageTags) {
+  poster = extractImage(img, pageUrl);
+  if (poster) break;
+}
+
+// Si no hay imagen en etiquetas, buscar background CSS.
+if (!poster) {
+  poster = extractImage(match[0], pageUrl);
+}
 
 if (!poster) continue;
 
