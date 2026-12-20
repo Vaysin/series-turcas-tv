@@ -67,6 +67,38 @@ function attr(block, name) {
   return match ? decodeEntities(match[2]) : "";
 }
 
+function extractImage(img, pageUrl) {
+  const candidates = [
+    attr(img, "data-lazy-src"),
+    attr(img, "data-src"),
+    attr(img, "data-original"),
+    attr(img, "data-echo"),
+    attr(img, "data-lazy-srcset"),
+    attr(img, "data-srcset"),
+    attr(img, "srcset"),
+    attr(img, "src")
+  ];
+
+  for (const candidate of candidates) {
+    if (!candidate) continue;
+
+    const value = candidate
+      .split(",")[0]
+      .trim()
+      .split(/\s+/)[0];
+
+    if (!value || /^data:/i.test(value)) continue;
+
+    const imageUrl = absoluteUrl(value, pageUrl);
+
+    if (/^https?:\/\//i.test(imageUrl)) {
+      return imageUrl;
+    }
+  }
+
+  return "";
+}
+
 function slugFrom(url) {
   try {
     const u = new URL(url);
@@ -151,26 +183,20 @@ function extractItems(html, pageUrl = BASE, limit = 100) {
     if (NON_SERIES_SLUG.test(slug)) continue;
     if (/capitulo|episodio|temporada/i.test(slug)) continue;
 
-    const inner = match[3];
-    const imgMatch = inner.match(/<img\b[^>]*>/i);
+const inner = match[3];
+const imgMatch = inner.match(/<img\b[^>]*>/i);
 
-    // No considerar como serie un enlace sin imagen de portada.
-    if (!imgMatch) continue;
+// No considerar como serie un enlace sin imagen de portada.
+if (!imgMatch) continue;
 
-    withImg++;
+const img = imgMatch[0];
+const openTag = match[0].slice(0, match[0].indexOf(">") + 1);
 
-    const img = imgMatch[0];
-    const openTag = match[0].slice(0, match[0].indexOf(">") + 1);
+const poster = extractImage(img, pageUrl);
 
-    const srcset = attr(img, "srcset");
-    const poster =
-      attr(img, "data-src") ||
-      attr(img, "data-lazy-src") ||
-      attr(img, "data-original") ||
-      attr(img, "src") ||
-      (srcset
-        ? srcset.split(",")[0].trim().split(/\s+/)[0]
-        : "");
+if (!poster) continue;
+
+withImg++;
 
     const heading = inner.match(
       /<h[1-6]\b[^>]*>([\s\S]*?)<\/h[1-6]>/i
@@ -338,18 +364,45 @@ export async function episodes(ref) {
     /<meta\b(?=[^>]*\bname\s*=\s*["']description["'])[^>]*\bcontent\s*=\s*["']([^"']*)["'][^>]*>/i
   );
 
-  const imageMatch = html.match(
-    /<meta\b(?=[^>]*\bproperty\s*=\s*["']og:image["'])[^>]*\bcontent\s*=\s*["']([^"']*)["'][^>]*>/i
+  const imageTags = html.match(/<meta\b[^>]*>/gi) || [];
+
+let posterUrl = "";
+
+for (const tag of imageTags) {
+  const property = attr(tag, "property").toLowerCase();
+  const name = attr(tag, "name").toLowerCase();
+
+  if (
+    property === "og:image" ||
+    name === "twitter:image"
+  ) {
+    const content = attr(tag, "content");
+
+    if (content) {
+      posterUrl = absoluteUrl(content, url);
+      if (posterUrl) break;
+    }
+  }
+}
+
+if (!posterUrl) {
+  const images = html.match(/<img\b[^>]*>/gi) || [];
+
+  for (const img of images) {
+    posterUrl = extractImage(img, url);
+    if (posterUrl) break;
+  }
+}
   );
 
   const series = {
-    title,
-    overview: descriptionMatch
-      ? decodeEntities(descriptionMatch[1])
-      : "",
-    poster: imageMatch
-      ? absoluteUrl(imageMatch[1], url)
-      : undefined
+  title,
+  overview: descriptionMatch
+    ? decodeEntities(descriptionMatch[1])
+    : "",
+  poster: posterUrl || undefined,
+  backdrop: posterUrl || undefined
+
   };
 
   const episodeList = [];
