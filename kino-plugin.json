@@ -1,4 +1,5 @@
 
+
 {
   "id": "series-turcas-tv",
   "name": "Series Turcas TV",
@@ -7,7 +8,7 @@
   "entry": "plugin.js",
   "description": "Catálogo de series turcas, últimos capítulos y búsqueda de Series Turcas TV.",
   "author": "Local plugin",
-  "icon": "icon.png"
+  "icon": "icon.png",
   "hosts": [
     "kaj.seriesturcastv.to",
     "*.seriesturcastv.to"
