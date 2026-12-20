@@ -154,6 +154,7 @@ function makeItem(
 const NON_SERIES_SLUG =
   /^(home|series|series-subtituladas|series-audio|capitulos|capitulos-subtituladas|capitulos-audio|calendario|contacto|politicas-de-privacidad|terminos-y-condiciones|login|registro|buscar|sitemap_index\.xml|feed)$/i;
 
+
 function extractItems(html, pageUrl = BASE, limit = 100) {
   const found = new Map();
 
@@ -185,48 +186,46 @@ function extractItems(html, pageUrl = BASE, limit = 100) {
     const path = parsed.pathname.replace(/\/+$/, "");
     const segments = path.split("/").filter(Boolean);
 
-    // Las series de este sitio usan páginas de primer nivel.
     if (segments.length !== 1) continue;
 
     const slug = segments[0];
 
-    // Evitar convertir enlaces del menú o capítulos en series.
     if (NON_SERIES_SLUG.test(slug)) continue;
     if (/capitulo|episodio|temporada/i.test(slug)) continue;
 
-const inner = match[3];
+    const inner = match[3];
 
-// Buscar imágenes en todas las etiquetas disponibles.
-const imageTags = inner.match(
-  /<(?:img|source)\b[^>]*>/gi
-) || [];
+    // Buscar posibles portadas.
+    const imageTags = inner.match(
+      /<(?:img|source)\b[^>]*>/gi
+    ) || [];
 
-let poster = "";
+    let poster = "";
 
-for (const img of imageTags) {
-  poster = extractImage(img, pageUrl);
-  if (poster) break;
-}
+    for (const img of imageTags) {
+      poster = extractImage(img, pageUrl);
+      if (poster) break;
+    }
 
-// Si no hay imagen en etiquetas, buscar background CSS.
-if (!poster) {
-  poster = extractImage(match[0], pageUrl);
-}
-
-if (!poster) continue;
-
-withImg++;
+    // No descartar series sin portada.
+    if (poster) withImg++;
 
     const heading = inner.match(
       /<h[1-6]\b[^>]*>([\s\S]*?)<\/h[1-6]>/i
     );
 
+    const imgMatch = inner.match(/<img\b[^>]*>/i);
+    const openTag = match[0].slice(
+      0,
+      match[0].indexOf(">") + 1
+    );
+
     const title =
       (heading && textOnly(heading[1])) ||
       attr(openTag, "title") ||
-      attr(img, "alt") ||
-      attr(img, "title") ||
-      "";
+      (imgMatch && attr(imgMatch[0], "alt")) ||
+      (imgMatch && attr(imgMatch[0], "title")) ||
+      textOnly(inner);
 
     const item = makeItem(href, title, poster);
 
