@@ -231,6 +231,11 @@ function extractItems(html, pageUrl = BASE, limit = 100) {
       (imgMatch && attr(imgMatch[0], "title")) ||
       textOnly(inner);
 
+log("CATALOGO ANTES MAKEITEM: " + JSON.stringify({
+  title,
+  poster
+}));
+
     const item = makeItem(href, title, poster);
     if (item && found.size < 2) {
   log("ITEM COMPLETO: " + JSON.stringify(item));
