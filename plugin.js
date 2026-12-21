@@ -304,7 +304,7 @@ export async function search(query) {
 }
 
 export async function home() {
-  const url = BASE + "/home/";
+  const url = BASE + "/";
 
   try {
     const html = await getPage(url);
@@ -316,8 +316,6 @@ export async function home() {
     log("HOME ITEMS SALIDA: " + JSON.stringify(items.slice(0, 3)));
 
     if (!items.length) return [];
-
-    log("HOME EJECUTADO: " + JSON.stringify(items.slice(0, 3)));
 
     return [
       {
@@ -369,8 +367,12 @@ export async function browse(ref, cursor) {
 
   try {
     const html = await getPage(pageUrl);
+    
     log("BROWSE EJECUTADO: " + pageUrl);
+   
     const items = extractItems(html, pageUrl, 60);
+
+    log("BROWSE ITEMS SALIDA: " + JSON.stringify(items.slice(0, 3)));
 
     return {
       items,
