@@ -308,9 +308,9 @@ export async function home() {
 
   try {
     const html = await getPage(url);
-    
+
     log("HOME EJECUTADO: " + url);
-    
+
     const items = extractItems(html, url, 60);
 
     log("HOME ITEMS SALIDA: " + JSON.stringify(items.slice(0, 3)));
