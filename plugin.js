@@ -237,6 +237,9 @@ log("CATALOGO ANTES MAKEITEM: " + JSON.stringify({
 }));
 
     const item = makeItem(href, title, poster);
+    
+    log("ORIGEN EXTRACTITEMS: " + pageUrl);
+    
     if (item && found.size < 2) {
   log("ITEM COMPLETO: " + JSON.stringify(item));
 }  
