@@ -198,7 +198,16 @@ function extractItems(html, pageUrl = BASE, limit = 100) {
     if (/capitulo|episodio|temporada/i.test(slug)) continue;
 
     const inner = match[3];
-
+    if (anchors <= 12) {
+  log("DEBUG ANCLA " + anchors + ": " + JSON.stringify({
+    href,
+    html: inner.slice(0, 1800),
+    parent: html.slice(
+      Math.max(0, match.index - 1200),
+      match.index
+    ).slice(-1200)
+  }));
+}
     // Buscar posibles portadas.
     const imageTags = inner.match(
       /<(?:img|source)\b[^>]*>/gi
