@@ -252,10 +252,24 @@ log("CATALOGO ANTES MAKEITEM: " + JSON.stringify({
     if (item && found.size < 2) {
   log("ITEM COMPLETO: " + JSON.stringify(item));
 }  
-    if (item && !found.has(item.ref)) {
-      found.set(item.ref, item);
-    }
+    if (item) {
+  const existing = found.get(item.ref);
+
+  if (!existing) {
+    found.set(item.ref, item);
+  } else {
+    found.set(item.ref, {
+      ...existing,
+      poster: existing.poster || item.poster,
+      backdrop: existing.backdrop || item.backdrop,
+      overview: existing.overview || item.overview,
+      title:
+        existing.title === "Ver ahora"
+          ? item.title
+          : existing.title
+    });
   }
+}
 log("HTML catálogo primeros 5000: " + html.slice(0, 5000));
 
 log("Primeras imágenes encontradas: " +
