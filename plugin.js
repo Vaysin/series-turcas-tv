@@ -317,6 +317,8 @@ export async function home() {
 
     if (!items.length) return [];
 
+    log("HOME EJECUTADO: " + JSON.stringify(items.slice(0, 3)));
+
     return [
       {
         id: "series-destacadas",
