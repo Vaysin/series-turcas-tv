@@ -304,7 +304,7 @@ export async function search(query) {
 }
 
 export async function home() {
-  const url = BASE + "/";
+  const url = BASE + "/series/";
 
   try {
     const html = await getPage(url);
