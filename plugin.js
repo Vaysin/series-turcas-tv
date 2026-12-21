@@ -138,7 +138,11 @@ function makeItem(
   if (!cleanTitle || cleanTitle.length < 2) return null;
 
   const image = poster ? absoluteUrl(poster, ref) : "";
-
+log("MAKE ITEM IMAGEN: " + JSON.stringify({
+  title: cleanTitle,
+  posterOriginal: poster,
+  imageFinal: image
+}));
   return {
     id: slugFrom(ref),
     ref,
