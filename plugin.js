@@ -252,37 +252,40 @@ log("CATALOGO ANTES MAKEITEM: " + JSON.stringify({
     if (item && found.size < 2) {
   log("ITEM COMPLETO: " + JSON.stringify(item));
 }  
-    if (item) {
-  const existing = found.get(item.ref);
+  if (item) {
+    const existing = found.get(item.ref);
 
-  if (!existing) {
-    found.set(item.ref, item);
-  } else {
-    found.set(item.ref, {
-      ...existing,
-      poster: existing.poster || item.poster,
-      backdrop: existing.backdrop || item.backdrop,
-      overview: existing.overview || item.overview,
-      title:
-        existing.title === "Ver ahora"
-          ? item.title
-          : existing.title
-    });
+    if (!existing) {
+      found.set(item.ref, item);
+    } else {
+      found.set(item.ref, {
+        ...existing,
+        poster: existing.poster || item.poster,
+        backdrop: existing.backdrop || item.backdrop,
+        overview: existing.overview || item.overview,
+        title:
+          existing.title === "Ver ahora"
+            ? item.title
+            : existing.title
+      });
+    }
   }
-}
 
-log("ORIGEN EXTRACTITEMS: " + pageUrl);
-    
+  log("ORIGEN EXTRACTITEMS: " + pageUrl);
+
+} 
+
 log("HTML catálogo primeros 5000: " + html.slice(0, 5000));
+
 log("Primeras imágenes encontradas: " +
   (html.match(/<img\b[^>]*>/gi) || []).slice(0, 5).join(" | "));
- 
+
 log("extractItems: anchors=" + anchors +
-    " conImagen=" + withImg +
-    " items=" + found.size);
+  " conImagen=" + withImg +
+  " items=" + found.size);
 
 return [...found.values()].slice(0, limit);
-}
+} 
 
 async function getPage(url) {
   const res = await kino.fetch(url, {
