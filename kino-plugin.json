@@ -1,4 +1,3 @@
-
 {
   "id": "series-turcas-tv",
   "name": "Series Turcas TV",
@@ -24,7 +23,6 @@
     "episodes",
     "resolve",
     "imageSource"
-    
   ],
   "categories": [
     "series"
