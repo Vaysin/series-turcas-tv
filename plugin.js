@@ -341,6 +341,14 @@ export async function home() {
     log("HOME EJECUTADO: " + url);
 
     const items = extractItems(html, url, 60);
+    log(
+  "SECTION ITEMS SALIDA: " +
+  JSON.stringify(items.slice(0, 10).map(item => ({
+    title: item.title,
+    ref: item.ref,
+    poster: item.poster
+  })))
+);
 
     log("HOME ITEMS SALIDA: " + JSON.stringify(items.slice(0, 3)));
 
