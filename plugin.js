@@ -357,6 +357,81 @@ export async function home() {
   }
 }
 
+export async function section({ tab }) {
+  const tabs = [
+    { id: "inicio", label: "Inicio" },
+    { id: "series", label: "Series" }
+  ];
+
+  const chosen = tabs.some(t => t.id === tab)
+    ? tab
+    : "inicio";
+
+  try {
+    // PESTAÑA INICIO
+    if (chosen === "inicio") {
+      const rows = await home();
+
+      return {
+        tabs,
+        tab: chosen,
+        rows
+      };
+    }
+
+    // PESTAÑA SERIES
+    const categories = [
+      {
+        id: "series-subtituladas",
+        title: "Series subtituladas",
+        ref: "/series-subtituladas/"
+      },
+      {
+        id: "series-audio",
+        title: "Series en audio",
+        ref: "/series-audio/"
+      }
+    ];
+
+    const rows = [];
+
+    for (const category of categories) {
+      const url = new URL(category.ref, BASE).href;
+      const html = await getPage(url);
+      const items = extractItems(html, url, 60);
+
+      log(
+        "SECTION " + category.id +
+        ": " + items.length + " series"
+      );
+
+      if (items.length) {
+        rows.push({
+          id: category.id,
+          title: category.title,
+          ref: category.ref,
+          items
+        });
+      }
+    }
+
+    return {
+      tabs,
+      tab: chosen,
+      rows
+    };
+
+  } catch (error) {
+    log("section error: " + String(error?.message || error));
+
+    return {
+      tabs,
+      tab: chosen,
+      rows: []
+    };
+  }
+}
+
 export async function browse(ref, cursor) {
   let url;
 
