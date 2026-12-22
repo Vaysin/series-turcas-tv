@@ -3,7 +3,6 @@ const UA =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
   "(KHTML, like Gecko) Chrome/124.0 Safari/537.36";
 
-// Dominio raíz (seriesturcastv.to): acepta cualquier subdominio del sitio.
 const ROOT = new URL(BASE).hostname.split(".").slice(-2).join(".");
 
 function log(message) {
@@ -35,6 +34,21 @@ function textOnly(s = "") {
       .replace(/<style\b[\s\S]*?<\/style>/gi, " ")
       .replace(/<[^>]+>/g, " ")
   ).replace(/\s+/g, " ").trim();
+}
+
+function htmlToLines(html = "") {
+  return decodeEntities(
+    String(html)
+      .replace(/<script\b[\s\S]*?<\/script>/gi, "\n")
+      .replace(/<style\b[\s\S]*?<\/style>/gi, "\n")
+      .replace(/<noscript\b[\s\S]*?<\/noscript>/gi, "\n")
+      .replace(/<br\s*\/?>/gi, "\n")
+      .replace(/<\/(?:p|div|li|tr|h[1-6]|section|article|blockquote)>/gi, "\n")
+      .replace(/<[^>]+>/g, " ")
+  )
+    .split(/\r?\n/)
+    .map(line => line.replace(/\s+/g, " ").trim())
+    .filter(Boolean);
 }
 
 function absoluteUrl(url, from = BASE) {
@@ -90,7 +104,6 @@ function extractImage(img, pageUrl) {
     attr(img, "src")
   ];
 
-  // También buscar imágenes definidas mediante CSS.
   const style = attr(img, "style");
   const bg = style.match(
     /background-image\s*:\s*url\(['"]?([^'")]+)['"]?\)/i
@@ -150,7 +163,6 @@ function findNearbyPoster(html, anchorIndex, pageUrl, href) {
   const windowStart = Math.max(0, anchorIndex - 1500);
   let before = html.slice(windowStart, anchorIndex);
 
-  // Cortar en el cierre del bloque/tarjeta anterior para no robar su portada.
   const boundaryMatch = before.match(
     /^[\s\S]*<\/(?:article|li|tr|figure|nav|header|footer)\b[^>]*>/i
   );
@@ -158,7 +170,6 @@ function findNearbyPoster(html, anchorIndex, pageUrl, href) {
     before = before.slice(boundaryMatch[0].length);
   }
 
-  // Cortar después del último enlace a una URL distinta.
   const otherLinkRe = /<a\b[^>]*href\s*=\s*(["'])(.*?)\1[^>]*>/gi;
   let lastOtherEnd = 0;
   let lm;
@@ -184,7 +195,6 @@ function makePosterRef(posterUrl) {
     clean = clean.replace(/^http:\/\//i, "https://");
   }
 
-  // Acortar si pertenece a BASE para mantener el handle compacto (1..512 chars).
   let handle = clean.startsWith(BASE + "/")
     ? "p:" + clean.slice(BASE.length)
     : "u:" + clean;
@@ -238,7 +248,6 @@ function makeItem(
   };
 }
 
-// Páginas del menú/pie que no son series (se compara el slug completo).
 const NON_SERIES_SLUG =
   /^(home|series|series-subtituladas|series-audio|capitulos|capitulos-subtituladas|capitulos-audio|calendario|contacto|politicas-de-privacidad|terminos-y-condiciones|login|registro|buscar|sitemap_index\.xml|feed)$/i;
 
@@ -250,21 +259,16 @@ function extractItems(html, pageUrl = BASE, limit = 100) {
     /<a\b[^>]*href\s*=\s*(["'])(.*?)\1[^>]*>([\s\S]*?)<\/a>/gi;
 
   let match;
-  let anchors = 0;
-  let withImg = 0;
 
   while (
     (match = linkRe.exec(html)) !== null &&
     found.size < limit
   ) {
-    anchors++;
-
     const href = absoluteUrl(match[2], pageUrl);
 
     if (!href || !isSiteUrl(href)) continue;
 
     let parsed;
-
     try {
       parsed = new URL(href);
     } catch {
@@ -291,7 +295,6 @@ function extractItems(html, pageUrl = BASE, limit = 100) {
       if (!pendingPosters.has(href)) {
         pendingPosters.set(href, poster);
       }
-      withImg++;
     } else {
       poster = pendingPosters.get(href) || "";
     }
@@ -325,7 +328,7 @@ function extractItems(html, pageUrl = BASE, limit = 100) {
       (imgMatch && attr(imgMatch[0], "title")) ||
       textOnly(inner);
 
-    const item = makeItem(href, title, poster);
+    const item = makeItem(href, title, poster, "series");
 
     if (item) {
       const existing = found.get(item.ref);
@@ -347,11 +350,103 @@ function extractItems(html, pageUrl = BASE, limit = 100) {
     }
   }
 
-  log(
-    "extractItems: anchors=" + anchors +
-    " conImagen=" + withImg +
-    " items=" + found.size
-  );
+  return [...found.values()].slice(0, limit);
+}
+
+// Extractor para filas y páginas de capítulos recientes (/capitulos/, /capitulos-audio/, etc.).
+function extractChapterItems(html, pageUrl = BASE, limit = 60) {
+  const found = new Map();
+  const pendingPosters = new Map();
+
+  const linkRe =
+    /<a\b[^>]*href\s*=\s*(["'])(.*?)\1[^>]*>([\s\S]*?)<\/a>/gi;
+
+  let match;
+
+  while (
+    (match = linkRe.exec(html)) !== null &&
+    found.size < limit
+  ) {
+    const href = absoluteUrl(match[2], pageUrl);
+    if (!href || !isSiteUrl(href)) continue;
+
+    let parsed;
+    try {
+      parsed = new URL(href);
+    } catch {
+      continue;
+    }
+
+    const path = parsed.pathname.replace(/\/+$/, "");
+    const segments = path.split("/").filter(Boolean);
+    if (!segments.length || segments.length > 2) continue;
+
+    const slug = segments[segments.length - 1];
+    if (NON_SERIES_SLUG.test(slug)) continue;
+    if (!/(?:capitulo|episodio)/i.test(path)) continue;
+
+    const inner = match[3];
+
+    let poster =
+      extractPosterFromHtml(inner, pageUrl) ||
+      findNearbyPoster(html, match.index, pageUrl, href);
+
+    if (poster) {
+      if (!pendingPosters.has(href)) {
+        pendingPosters.set(href, poster);
+      }
+    } else {
+      poster = pendingPosters.get(href) || "";
+    }
+
+    if (poster && found.has(href)) {
+      const prev = found.get(href);
+      if (!prev.poster) {
+        const posterRef = makePosterRef(poster);
+        found.set(href, {
+          ...prev,
+          poster: posterRef,
+          backdrop: posterRef
+        });
+      }
+    }
+
+    const heading = inner.match(
+      /<h[1-6]\b[^>]*>([\s\S]*?)<\/h[1-6]>/i
+    );
+    const imgMatch = inner.match(/<img\b[^>]*>/i);
+    const openTag = match[0].slice(
+      0,
+      match[0].indexOf(">") + 1
+    );
+
+    const title =
+      (heading && textOnly(heading[1])) ||
+      attr(openTag, "title") ||
+      (imgMatch && attr(imgMatch[0], "alt")) ||
+      (imgMatch && attr(imgMatch[0], "title")) ||
+      textOnly(inner);
+
+    // kind: "movie" permite reproducir el capítulo directamente con resolve(ref).
+    const item = makeItem(href, title, poster, "movie");
+
+    if (item) {
+      const existing = found.get(item.ref);
+      if (!existing) {
+        found.set(item.ref, item);
+      } else {
+        found.set(item.ref, {
+          ...existing,
+          poster: existing.poster || item.poster,
+          backdrop: existing.backdrop || item.backdrop,
+          title:
+            existing.title === "Ver ahora"
+              ? item.title
+              : existing.title
+        });
+      }
+    }
+  }
 
   return [...found.values()].slice(0, limit);
 }
@@ -427,7 +522,6 @@ export async function image({ handle }) {
     headers: {
       "User-Agent": UA,
       "Referer": BASE + "/",
-      // Evita que un CDN devuelva AVIF (Kino solo admite jpeg, png o webp).
       "Accept": "image/webp,image/png,image/jpeg,*/*;q=0.5"
     }
   });
@@ -484,22 +578,53 @@ export async function search(query) {
 }
 
 export async function home() {
-  const url = BASE + "/home/";
-
   try {
-    const html = await getPage(url);
-    const items = extractItems(html, url, 60);
+    const homeUrl = BASE + "/home/";
+    const [homeHtml, chapHtml, seriesHtml] = await Promise.all([
+      getPage(homeUrl),
+      getPage(BASE + "/capitulos/").catch(() => ""),
+      getPage(BASE + "/series/").catch(() => "")
+    ]);
 
-    if (!items.length) return [];
+    const rows = [];
 
-    return [
-      {
+    const featured = extractItems(homeHtml, homeUrl, 40);
+    if (featured.length) {
+      rows.push({
         id: "series-destacadas",
         title: "Series destacadas",
         ref: "/series/",
-        items
-      }
-    ];
+        items: featured
+      });
+    }
+
+    const latestChapters = chapHtml
+      ? extractChapterItems(chapHtml, BASE + "/capitulos/", 20)
+      : extractChapterItems(homeHtml, homeUrl, 20);
+
+    if (latestChapters.length) {
+      rows.push({
+        id: "ultimos-capitulos",
+        title: "Últimos capítulos",
+        ref: "/capitulos/",
+        items: latestChapters
+      });
+    }
+
+    const seriesList = seriesHtml
+      ? extractItems(seriesHtml, BASE + "/series/", 40)
+      : [];
+
+    if (seriesList.length) {
+      rows.push({
+        id: "lista-series",
+        title: "Lista de series",
+        ref: "/series/",
+        items: seriesList
+      });
+    }
+
+    return rows;
   } catch (error) {
     log("home error: " + String(error?.message || error));
     return [];
@@ -509,7 +634,8 @@ export async function home() {
 export async function section({ tab }) {
   const tabs = [
     { id: "inicio", label: "Inicio" },
-    { id: "series", label: "Series" }
+    { id: "series", label: "Series" },
+    { id: "capitulos", label: "Capítulos" }
   ];
 
   const chosen = tabs.some(t => t.id === tab)
@@ -519,38 +645,48 @@ export async function section({ tab }) {
   try {
     if (chosen === "inicio") {
       const rows = await home();
-
-      return {
-        tabs,
-        tab: chosen,
-        rows
-      };
+      return { tabs, tab: chosen, rows };
     }
 
-    const categories = [
-      {
-        id: "series-subtituladas",
-        title: "Series subtituladas",
-        ref: "/series-subtituladas/"
-      },
-      {
-        id: "series-audio",
-        title: "Series en audio",
-        ref: "/series-audio/"
-      }
-    ];
+    const categoriesConfig =
+      chosen === "series"
+        ? [
+            {
+              id: "series-subtituladas",
+              title: "Series subtituladas",
+              ref: "/series-subtituladas/",
+              chapterMode: false
+            },
+            {
+              id: "series-audio",
+              title: "Series en audio",
+              ref: "/series-audio/",
+              chapterMode: false
+            }
+          ]
+        : [
+            {
+              id: "capitulos-subtitulados",
+              title: "Capítulos subtitulados",
+              ref: "/capitulos-subtituladas/",
+              chapterMode: true
+            },
+            {
+              id: "capitulos-audio",
+              title: "Capítulos en audio",
+              ref: "/capitulos-audio/",
+              chapterMode: true
+            }
+          ];
 
     const rows = [];
 
-    for (const category of categories) {
+    for (const category of categoriesConfig) {
       const url = new URL(category.ref, BASE).href;
       const html = await getPage(url);
-      const items = extractItems(html, url, 60);
-
-      log(
-        "SECTION " + category.id +
-        ": " + items.length + " series"
-      );
+      const items = category.chapterMode
+        ? extractChapterItems(html, url, 60)
+        : extractItems(html, url, 60);
 
       if (items.length) {
         rows.push({
@@ -562,20 +698,85 @@ export async function section({ tab }) {
       }
     }
 
-    return {
-      tabs,
-      tab: chosen,
-      rows
-    };
-
+    return { tabs, tab: chosen, rows };
   } catch (error) {
     log("section error: " + String(error?.message || error));
+    return { tabs, tab: chosen, rows: [] };
+  }
+}
 
-    return {
-      tabs,
-      tab: chosen,
-      rows: []
-    };
+// Lee automáticamente géneros y años (2026-2008) desde el menú del sitio.
+export async function categories() {
+  try {
+    const html = await getPage(BASE + "/");
+    const menuArea =
+      (html.match(/<header\b[\s\S]*?<\/header>/i) || [])[0] ||
+      (html.match(/<nav\b[\s\S]*?<\/nav>/i) || [])[0] ||
+      html.slice(0, 35000);
+
+    const linkRe = /<a\b[^>]*href\s*=\s*(["'])(.*?)\1[^>]*>([\s\S]*?)<\/a>/gi;
+    const genres = [];
+    const years = [];
+    const seen = new Set();
+
+    let match;
+    while ((match = linkRe.exec(menuArea)) !== null) {
+      const href = absoluteUrl(match[2], BASE);
+      if (!href || !isSiteUrl(href)) continue;
+
+      let parsed;
+      try {
+        parsed = new URL(href);
+      } catch {
+        continue;
+      }
+
+      const path = parsed.pathname.replace(/\/+$/, "");
+      if (!path || seen.has(path)) continue;
+
+      const segments = path.split("/").filter(Boolean);
+      if (segments.length !== 2) continue;
+
+      const prefix = segments[0].toLowerCase();
+      const slug = segments[1];
+      const label = textOnly(match[3]);
+
+      if (/^(?:wp-|feed|page)/i.test(prefix)) continue;
+
+      if (/^(19\d{2}|20[0-3]\d)$/.test(slug)) {
+        const y = Number(slug);
+        if (y >= 2008 && y <= 2030) {
+          seen.add(path);
+          years.push({
+            id: "year-" + slug,
+            title: "Año " + slug,
+            ref: path + "/"
+          });
+        }
+        continue;
+      }
+
+      if (/(?:gener|genre|categor|tema)/i.test(prefix) && label) {
+        seen.add(path);
+        genres.push({
+          id: "genre-" + slug,
+          title: label,
+          ref: path + "/"
+        });
+      }
+    }
+
+    years.sort((a, b) => b.title.localeCompare(a.title));
+
+    log(
+      "categories detectadas -> géneros=" + genres.length +
+      " años=" + years.length
+    );
+
+    return [...genres, ...years];
+  } catch (error) {
+    log("categories error: " + String(error?.message || error));
+    return [];
   }
 }
 
@@ -614,11 +815,14 @@ export async function browse(ref, cursor) {
 
   try {
     const html = await getPage(pageUrl);
-    const items = extractItems(html, pageUrl, 60);
+    const isChapterList = /capitulos/i.test(url.pathname);
+    const items = isChapterList
+      ? extractChapterItems(html, pageUrl, 60)
+      : extractItems(html, pageUrl, 60);
 
     return {
       items,
-      next: items.length >= 20 ? String(page + 1) : null
+      next: items.length >= 16 ? String(page + 1) : null
     };
   } catch (error) {
     log("browse error: " + String(error?.message || error));
@@ -629,6 +833,113 @@ export async function browse(ref, cursor) {
 
     throw error;
   }
+}
+
+function extractSeriesDetails(html, title) {
+  const metaDescMatch = html.match(
+    /<meta\b(?=[^>]*\b(?:name|property)\s*=\s*["'](?:description|og:description)["'])[^>]*\bcontent\s*=\s*["']([^"']*)["'][^>]*>/i
+  );
+  const fallbackOverview = metaDescMatch
+    ? decodeEntities(metaDescMatch[1]).trim()
+    : "";
+
+  // Recortar alrededor del h1 y antes del listado de episodios si existe.
+  const h1Index = html.search(/<h1\b/i);
+  const epIndex = html.search(/class\s*=\s*["'][^"']*\bepisod\b/i);
+  const sliceStart = h1Index >= 0 ? h1Index : 0;
+  const sliceEnd =
+    epIndex > sliceStart ? epIndex : Math.min(html.length, sliceStart + 30000);
+
+  const lines = htmlToLines(html.slice(sliceStart, sliceEnd));
+
+  const info = {
+    spanishTitle: "",
+    translation: "",
+    country: "",
+    genres: [],
+    year: undefined,
+    actors: "",
+    status: ""
+  };
+
+  const synopsisParts = [];
+  let reachedMeta = false;
+
+  for (const line of lines) {
+    if (/^Serie\s*:/i.test(line)) {
+      reachedMeta = true;
+      continue;
+    }
+
+    let m;
+    if ((m = line.match(/^En\s+Espa[nñ]ol\s*:\s*(.+)/i))) {
+      reachedMeta = true;
+      if (!/^N\/A$/i.test(m[1].trim())) info.spanishTitle = m[1].trim();
+      continue;
+    }
+    if ((m = line.match(/^Tipo\s+de\s+Traducci[oó]n\s*:\s*(.+)/i))) {
+      reachedMeta = true;
+      if (!/^N\/A$/i.test(m[1].trim())) info.translation = m[1].trim();
+      continue;
+    }
+    if ((m = line.match(/^Pa[ií]s\s*:\s*(.+)/i))) {
+      reachedMeta = true;
+      if (!/^N\/A$/i.test(m[1].trim())) info.country = m[1].trim();
+      continue;
+    }
+    if ((m = line.match(/^G[eé]neros?\s*:\s*(.+)/i))) {
+      reachedMeta = true;
+      info.genres = m[1]
+        .split(",")
+        .map(g => g.trim())
+        .filter(g => g && !/^N\/A$/i.test(g));
+      continue;
+    }
+    if ((m = line.match(/^A[nñ]o\s*:\s*(\d{4})/i))) {
+      reachedMeta = true;
+      info.year = parseInt(m[1], 10);
+      continue;
+    }
+    if ((m = line.match(/^Actores\s*:\s*(.+)/i))) {
+      reachedMeta = true;
+      if (!/^N\/A$/i.test(m[1].trim())) info.actors = m[1].trim();
+      continue;
+    }
+    if ((m = line.match(/^(?:Status|Estado)\s*:\s*(.+)/i))) {
+      reachedMeta = true;
+      if (!/^N\/A$/i.test(m[1].trim())) info.status = m[1].trim();
+      continue;
+    }
+    if (/^(?:Director|Calidad|Duraci[oó]n)\s*:/i.test(line)) {
+      reachedMeta = true;
+      continue;
+    }
+
+    if (reachedMeta) continue;
+    if (title && line.toLowerCase() === title.toLowerCase()) continue;
+    if (/^(?:HD|SD|N\/A|\d+\s*min|\s)+$/i.test(line)) continue;
+    if (/^(?:Cap[ií]tulos|Temporada|Ver\s+ahora)/i.test(line)) break;
+
+    if (line.length >= 45 && !/copyright|pol[ií]ticas|t[eé]rminos/i.test(line)) {
+      synopsisParts.push(line);
+    }
+  }
+
+  const synopsis = synopsisParts.join("\n\n") || fallbackOverview;
+  const extra = [];
+  if (info.spanishTitle) extra.push("En español: " + info.spanishTitle);
+  if (info.translation) extra.push("Traducción: " + info.translation);
+  if (info.country) extra.push("País: " + info.country);
+  if (info.status) extra.push("Estado: " + info.status);
+  if (info.actors) extra.push("Reparto: " + info.actors);
+
+  const overview = [synopsis, extra.join("\n")].filter(Boolean).join("\n\n");
+
+  return {
+    overview: overview || undefined,
+    year: info.year,
+    genres: info.genres.length ? info.genres : undefined
+  };
 }
 
 export async function episodes(ref) {
@@ -647,10 +958,6 @@ export async function episodes(ref) {
   const title = titleMatch
     ? textOnly(titleMatch[1])
     : textOnly(url.split("/").filter(Boolean).pop());
-
-  const descriptionMatch = html.match(
-    /<meta\b(?=[^>]*\bname\s*=\s*["']description["'])[^>]*\bcontent\s*=\s*["']([^"']*)["'][^>]*>/i
-  );
 
   const imageTags = html.match(/<meta\b[^>]*>/gi) || [];
 
@@ -683,12 +990,13 @@ export async function episodes(ref) {
   }
 
   const posterRef = makePosterRef(posterUrl);
+  const details = extractSeriesDetails(html, title);
 
   const series = {
     title,
-    overview: descriptionMatch
-      ? decodeEntities(descriptionMatch[1])
-      : "",
+    overview: details.overview,
+    year: details.year,
+    genres: details.genres,
     poster: posterRef,
     backdrop: posterRef
   };
