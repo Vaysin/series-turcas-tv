@@ -14,6 +14,9 @@ function log(message) {
   }
 }
 
+log("KINO API VERSION: " + kino.apiVersion);
+log("KINO APP VERSION: " + kino.appVersion);
+
 function decodeEntities(s = "") {
   return String(s)
     .replace(/&amp;/g, "&")
