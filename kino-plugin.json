@@ -1,7 +1,7 @@
 {
   "id": "series-turcas-tv",
   "name": "Series Turcas TV",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "apiVersion": 13,
   "entry": "plugin.js",
   "description": "Catalogo de series turcas",
