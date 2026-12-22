@@ -14,9 +14,6 @@ function log(message) {
   }
 }
 
-log("KINO API VERSION: " + kino.apiVersion);
-log("KINO APP VERSION: " + kino.appVersion);
-
 function decodeEntities(s = "") {
   return String(s)
     .replace(/&amp;/g, "&")
@@ -61,13 +58,19 @@ function isSiteUrl(url) {
 
 function attr(block, name) {
   const escapedName = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const re = new RegExp(
+  const quoted = new RegExp(
     "\\b" + escapedName + "\\s*=\\s*(['\"])(.*?)\\1",
     "i"
   );
+  const mQuoted = String(block).match(quoted);
+  if (mQuoted) return decodeEntities(mQuoted[2]);
 
-  const match = String(block).match(re);
-  return match ? decodeEntities(match[2]) : "";
+  const unquoted = new RegExp(
+    "\\b" + escapedName + "\\s*=\\s*([^\\s\"'>]+)",
+    "i"
+  );
+  const mUnquoted = String(block).match(unquoted);
+  return mUnquoted ? decodeEntities(mUnquoted[1]) : "";
 }
 
 function extractImage(img, pageUrl) {
@@ -80,6 +83,7 @@ function extractImage(img, pageUrl) {
     attr(img, "data-thumb"),
     attr(img, "data-bg"),
     attr(img, "data-background"),
+    attr(img, "data-background-image"),
     attr(img, "data-lazy-srcset"),
     attr(img, "data-srcset"),
     attr(img, "srcset"),
@@ -102,7 +106,14 @@ function extractImage(img, pageUrl) {
       .trim()
       .split(/\s+/)[0];
 
-    if (!value || /^data:/i.test(value)) continue;
+    if (
+      !value ||
+      /^data:/i.test(value) ||
+      /\.svg(?:\?|$)/i.test(value) ||
+      /blank\.(?:gif|png)(?:\?|$)/i.test(value)
+    ) {
+      continue;
+    }
 
     const imageUrl = absoluteUrl(value, pageUrl);
 
@@ -111,6 +122,79 @@ function extractImage(img, pageUrl) {
     }
   }
   return "";
+}
+
+function extractPosterFromHtml(fragment, pageUrl) {
+  if (!fragment) return "";
+
+  const mediaTags = fragment.match(/<(?:img|source)\b[^>]*>/gi) || [];
+  for (const tag of mediaTags) {
+    const img = extractImage(tag, pageUrl);
+    if (img) return img;
+  }
+
+  const bgTags =
+    fragment.match(
+      /<[a-z0-9]+\b[^>]*(?:background-image|data-bg|data-background|data-thumb|data-src)[^>]*>/gi
+    ) || [];
+
+  for (const tag of bgTags) {
+    const img = extractImage(tag, pageUrl);
+    if (img) return img;
+  }
+
+  return "";
+}
+
+function findNearbyPoster(html, anchorIndex, pageUrl, href) {
+  const windowStart = Math.max(0, anchorIndex - 1500);
+  let before = html.slice(windowStart, anchorIndex);
+
+  // Cortar en el cierre del bloque/tarjeta anterior para no robar su portada.
+  const boundaryMatch = before.match(
+    /^[\s\S]*<\/(?:article|li|tr|figure|nav|header|footer)\b[^>]*>/i
+  );
+  if (boundaryMatch) {
+    before = before.slice(boundaryMatch[0].length);
+  }
+
+  // Cortar después del último enlace a una URL distinta.
+  const otherLinkRe = /<a\b[^>]*href\s*=\s*(["'])(.*?)\1[^>]*>/gi;
+  let lastOtherEnd = 0;
+  let lm;
+  while ((lm = otherLinkRe.exec(before)) !== null) {
+    const otherHref = absoluteUrl(lm[2], pageUrl);
+    if (otherHref && otherHref !== href) {
+      lastOtherEnd = otherLinkRe.lastIndex;
+    }
+  }
+  if (lastOtherEnd > 0) {
+    before = before.slice(lastOtherEnd);
+  }
+
+  return extractPosterFromHtml(before, pageUrl);
+}
+
+function makePosterRef(posterUrl) {
+  if (!posterUrl) return undefined;
+
+  let clean = String(posterUrl).trim();
+  if (!/^https?:\/\//i.test(clean)) return undefined;
+  if (/^http:\/\//i.test(clean)) {
+    clean = clean.replace(/^http:\/\//i, "https://");
+  }
+
+  // Acortar si pertenece a BASE para mantener el handle compacto (1..512 chars).
+  let handle = clean.startsWith(BASE + "/")
+    ? "p:" + clean.slice(BASE.length)
+    : "u:" + clean;
+
+  handle = handle.replace(/[\u0000-\u001F\u007F]/g, "");
+  if (!handle || handle.length > 512) {
+    return clean;
+  }
+
+  return { source: "plugin", handle };
 }
 
 function slugFrom(url) {
@@ -140,19 +224,16 @@ function makeItem(
   const cleanTitle = textOnly(title);
   if (!cleanTitle || cleanTitle.length < 2) return null;
 
-  const image = poster ? absoluteUrl(poster, ref) : "";
-log("MAKE ITEM IMAGEN: " + JSON.stringify({
-  title: cleanTitle,
-  posterOriginal: poster,
-  imageFinal: image
-}));
+  const imageUrl = poster ? absoluteUrl(poster, ref) : "";
+  const posterRef = makePosterRef(imageUrl);
+
   return {
     id: slugFrom(ref),
     ref,
     title: cleanTitle,
     kind,
-    poster: image || undefined,
-    backdrop: image || undefined,
+    poster: posterRef,
+    backdrop: posterRef,
     overview: textOnly(overview) || undefined
   };
 }
@@ -161,9 +242,9 @@ log("MAKE ITEM IMAGEN: " + JSON.stringify({
 const NON_SERIES_SLUG =
   /^(home|series|series-subtituladas|series-audio|capitulos|capitulos-subtituladas|capitulos-audio|calendario|contacto|politicas-de-privacidad|terminos-y-condiciones|login|registro|buscar|sitemap_index\.xml|feed)$/i;
 
-
 function extractItems(html, pageUrl = BASE, limit = 100) {
   const found = new Map();
+  const pendingPosters = new Map();
 
   const linkRe =
     /<a\b[^>]*href\s*=\s*(["'])(.*?)\1[^>]*>([\s\S]*?)<\/a>/gi;
@@ -201,30 +282,31 @@ function extractItems(html, pageUrl = BASE, limit = 100) {
     if (/capitulo|episodio|temporada/i.test(slug)) continue;
 
     const inner = match[3];
-    if (anchors <= 12) {
-  log("DEBUG ANCLA " + anchors + ": " + JSON.stringify({
-    href,
-    html: inner.slice(0, 1800),
-    parent: html.slice(
-      Math.max(0, match.index - 1200),
-      match.index
-    ).slice(-1200)
-  }));
-}
-    // Buscar posibles portadas.
-    const imageTags = inner.match(
-      /<(?:img|source)\b[^>]*>/gi
-    ) || [];
 
-    let poster = "";
+    let poster =
+      extractPosterFromHtml(inner, pageUrl) ||
+      findNearbyPoster(html, match.index, pageUrl, href);
 
-    for (const img of imageTags) {
-      poster = extractImage(img, pageUrl);
-      if (poster) break;
+    if (poster) {
+      if (!pendingPosters.has(href)) {
+        pendingPosters.set(href, poster);
+      }
+      withImg++;
+    } else {
+      poster = pendingPosters.get(href) || "";
     }
 
-    // No descartar series sin portada.
-    if (poster) withImg++;
+    if (poster && found.has(href)) {
+      const prev = found.get(href);
+      if (!prev.poster) {
+        const posterRef = makePosterRef(poster);
+        found.set(href, {
+          ...prev,
+          poster: posterRef,
+          backdrop: posterRef
+        });
+      }
+    }
 
     const heading = inner.match(
       /<h[1-6]\b[^>]*>([\s\S]*?)<\/h[1-6]>/i
@@ -243,52 +325,36 @@ function extractItems(html, pageUrl = BASE, limit = 100) {
       (imgMatch && attr(imgMatch[0], "title")) ||
       textOnly(inner);
 
-log("CATALOGO ANTES MAKEITEM: " + JSON.stringify({
-  title,
-  poster
-}));
-
     const item = makeItem(href, title, poster);
-    
-    log("ORIGEN EXTRACTITEMS: " + pageUrl);
-    
-    if (item && found.size < 2) {
-  log("ITEM COMPLETO: " + JSON.stringify(item));
-}  
-  if (item) {
-    const existing = found.get(item.ref);
 
-    if (!existing) {
-      found.set(item.ref, item);
-    } else {
-      found.set(item.ref, {
-        ...existing,
-        poster: existing.poster || item.poster,
-        backdrop: existing.backdrop || item.backdrop,
-        overview: existing.overview || item.overview,
-        title:
-          existing.title === "Ver ahora"
-            ? item.title
-            : existing.title
-      });
+    if (item) {
+      const existing = found.get(item.ref);
+
+      if (!existing) {
+        found.set(item.ref, item);
+      } else {
+        found.set(item.ref, {
+          ...existing,
+          poster: existing.poster || item.poster,
+          backdrop: existing.backdrop || item.backdrop,
+          overview: existing.overview || item.overview,
+          title:
+            existing.title === "Ver ahora"
+              ? item.title
+              : existing.title
+        });
+      }
     }
   }
 
-  log("ORIGEN EXTRACTITEMS: " + pageUrl);
+  log(
+    "extractItems: anchors=" + anchors +
+    " conImagen=" + withImg +
+    " items=" + found.size
+  );
 
-} 
-
-log("HTML catálogo primeros 5000: " + html.slice(0, 5000));
-
-log("Primeras imágenes encontradas: " +
-  (html.match(/<img\b[^>]*>/gi) || []).slice(0, 5).join(" | "));
-
-log("extractItems: anchors=" + anchors +
-  " conImagen=" + withImg +
-  " items=" + found.size);
-
-return [...found.values()].slice(0, limit);
-} 
+  return [...found.values()].slice(0, limit);
+}
 
 async function getPage(url) {
   const res = await kino.fetch(url, {
@@ -311,6 +377,91 @@ async function getPage(url) {
   }
 
   return html;
+}
+
+const IMAGE_MIMES = new Set([
+  "image/jpeg",
+  "image/png",
+  "image/webp"
+]);
+
+function normalizeMime(contentType, imageUrl) {
+  let mime = String(contentType || "")
+    .split(";")[0]
+    .trim()
+    .toLowerCase();
+
+  if (mime === "image/jpg" || mime === "image/pjpeg") {
+    mime = "image/jpeg";
+  }
+
+  if (IMAGE_MIMES.has(mime)) return mime;
+
+  if (!mime || mime === "application/octet-stream") {
+    if (/\.jpe?g(?:\?|$)/i.test(imageUrl)) return "image/jpeg";
+    if (/\.png(?:\?|$)/i.test(imageUrl)) return "image/png";
+    if (/\.webp(?:\?|$)/i.test(imageUrl)) return "image/webp";
+  }
+
+  return "";
+}
+
+export async function image({ handle }) {
+  let targetUrl = "";
+
+  if (typeof handle === "string") {
+    if (handle.startsWith("p:")) {
+      targetUrl = BASE + handle.slice(2);
+    } else if (handle.startsWith("u:")) {
+      targetUrl = handle.slice(2);
+    } else if (/^https?:\/\//i.test(handle)) {
+      targetUrl = handle;
+    }
+  }
+
+  if (!targetUrl || !/^https?:\/\//i.test(targetUrl)) {
+    throw kino.error("not_found", "Handle de imagen inválido");
+  }
+
+  const res = await kino.fetch(targetUrl, {
+    headers: {
+      "User-Agent": UA,
+      "Referer": BASE + "/",
+      // Evita que un CDN devuelva AVIF (Kino solo admite jpeg, png o webp).
+      "Accept": "image/webp,image/png,image/jpeg,*/*;q=0.5"
+    }
+  });
+
+  if (!res.ok) {
+    throw kino.error("not_found", "Imagen HTTP " + res.status);
+  }
+
+  const contentType =
+    res.headers?.["content-type"] ||
+    res.headers?.["Content-Type"] ||
+    "";
+
+  const mime = normalizeMime(contentType, targetUrl);
+  if (!mime) {
+    throw kino.error("not_found", "MIME no soportado: " + contentType);
+  }
+
+  const bytes = String(res.base64()).replace(/\s+/g, "");
+  if (!bytes) {
+    throw kino.error("not_found", "Imagen vacía");
+  }
+
+  const padding = bytes.endsWith("==") ? 2 : bytes.endsWith("=") ? 1 : 0;
+  const decodedSize = Math.floor((bytes.length * 3) / 4) - padding;
+
+  if (decodedSize > 262144) {
+    throw kino.error(
+      "not_found",
+      "Imagen supera 256 KB (" + decodedSize + " bytes)"
+    );
+  }
+
+  return { bytes, mime };
 }
 
 export async function search(query) {
@@ -337,20 +488,7 @@ export async function home() {
 
   try {
     const html = await getPage(url);
-
-    log("HOME EJECUTADO: " + url);
-
     const items = extractItems(html, url, 60);
-    log(
-  "SECTION ITEMS SALIDA: " +
-  JSON.stringify(items.slice(0, 10).map(item => ({
-    title: item.title,
-    ref: item.ref,
-    poster: item.poster
-  })))
-);
-
-    log("HOME ITEMS SALIDA: " + JSON.stringify(items.slice(0, 3)));
 
     if (!items.length) return [];
 
@@ -379,7 +517,6 @@ export async function section({ tab }) {
     : "inicio";
 
   try {
-    // PESTAÑA INICIO
     if (chosen === "inicio") {
       const rows = await home();
 
@@ -390,7 +527,6 @@ export async function section({ tab }) {
       };
     }
 
-    // PESTAÑA SERIES
     const categories = [
       {
         id: "series-subtituladas",
@@ -468,7 +604,6 @@ export async function browse(ref, cursor) {
 
   let pageUrl = url.href;
 
-  // WordPress pagina como /series/page/2/
   if (page > 1) {
     const basePath = url.pathname
       .replace(/\/page\/\d+\/?$/, "")
@@ -479,12 +614,7 @@ export async function browse(ref, cursor) {
 
   try {
     const html = await getPage(pageUrl);
-    
-    log("BROWSE EJECUTADO: " + pageUrl);
-   
     const items = extractItems(html, pageUrl, 60);
-
-    log("BROWSE ITEMS SALIDA: " + JSON.stringify(items.slice(0, 3)));
 
     return {
       items,
@@ -524,110 +654,101 @@ export async function episodes(ref) {
 
   const imageTags = html.match(/<meta\b[^>]*>/gi) || [];
 
-let posterUrl = "";
+  let posterUrl = "";
 
-for (const tag of imageTags) {
-  const property = attr(tag, "property").toLowerCase();
-  const name = attr(tag, "name").toLowerCase();
+  for (const tag of imageTags) {
+    const property = attr(tag, "property").toLowerCase();
+    const name = attr(tag, "name").toLowerCase();
 
-  if (
-    property === "og:image" ||
-    name === "twitter:image"
-  ) {
-    const content = attr(tag, "content");
+    if (
+      property === "og:image" ||
+      name === "twitter:image"
+    ) {
+      const content = attr(tag, "content");
 
-    if (content) {
-      posterUrl = absoluteUrl(content, url);
+      if (content) {
+        posterUrl = absoluteUrl(content, url);
+        if (posterUrl) break;
+      }
+    }
+  }
+
+  if (!posterUrl) {
+    const images = html.match(/<img\b[^>]*>/gi) || [];
+
+    for (const img of images) {
+      posterUrl = extractImage(img, url);
       if (posterUrl) break;
     }
   }
-}
 
-if (!posterUrl) {
-  const images = html.match(/<img\b[^>]*>/gi) || [];
+  const posterRef = makePosterRef(posterUrl);
 
-  for (const img of images) {
-    posterUrl = extractImage(img, url);
-    if (posterUrl) break;
-  }
-}
- 
-  log("POSTER DETECTADO: " + posterUrl);
- 
   const series = {
-  title,
-  overview: descriptionMatch
-    ? decodeEntities(descriptionMatch[1])
-    : "",
-  poster: posterUrl || undefined,
-  backdrop: posterUrl || undefined
-};
+    title,
+    overview: descriptionMatch
+      ? decodeEntities(descriptionMatch[1])
+      : "",
+    poster: posterRef,
+    backdrop: posterRef
+  };
 
-log("SERIE COMPLETA: " + JSON.stringify(series));
-
-const episodeList = [];
+  const episodeList = [];
   const seen = new Set();
 
-const linkRe =
-  /<a\b(?=[^>]*class\s*=\s*["'][^"']*\bepisod\b[^"']*["'])[^>]*href\s*=\s*(["'])(.*?)\1[^>]*>([\s\S]*?)<\/a>/gi;
+  const linkRe =
+    /<a\b(?=[^>]*class\s*=\s*["'][^"']*\bepisod\b[^"']*["'])[^>]*href\s*=\s*(["'])(.*?)\1[^>]*>([\s\S]*?)<\/a>/gi;
 
-let match;
-let currentSeason = 1;
+  let match;
+  let currentSeason = 1;
 
-while ((match = linkRe.exec(html)) !== null) {
-  const episodeUrl = absoluteUrl(match[2], url);
-  const label = textOnly(match[3]);
+  while ((match = linkRe.exec(html)) !== null) {
+    const episodeUrl = absoluteUrl(match[2], url);
+    const label = textOnly(match[3]);
 
-  const cleanLabel = label
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase()
-    .trim();
+    if (
+      !episodeUrl ||
+      !isSiteUrl(episodeUrl) ||
+      episodeUrl === url
+    ) {
+      continue;
+    }
 
-  if (
-    !episodeUrl ||
-    !isSiteUrl(episodeUrl) ||
-    episodeUrl === url
-  ) {
-    continue;
+    const numberMatch = label.match(
+      /(?:cap[ií]tulo|episodio|episode)[^\d]{0,12}(\d+)/i
+    );
+
+    if (!numberMatch) continue;
+
+    const seasonMatch = label.match(/temporada\s*(\d+)/i);
+
+    if (seasonMatch) {
+      currentSeason = parseInt(seasonMatch[1], 10);
+    }
+
+    if (seen.has(episodeUrl)) continue;
+    seen.add(episodeUrl);
+
+    const number = parseInt(numberMatch[1], 10);
+
+    const shownLabel = label
+      .replace(/\s*temporada\s*\d+/i, "")
+      .replace(/\s*FINAL\s*/i, "")
+      .trim();
+
+    episodeList.push({
+      id: slugFrom(episodeUrl),
+      ref: episodeUrl,
+      title: shownLabel || "Capítulo " + number,
+      season: currentSeason,
+      number
+    });
   }
-
-  const numberMatch = label.match(
-    /(?:cap[ií]tulo|episodio|episode)[^\d]{0,12}(\d+)/i
-  );
-
-  if (!numberMatch) continue;
-
-  const seasonMatch = label.match(/temporada\s*(\d+)/i);
-
-  if (seasonMatch) {
-    currentSeason = parseInt(seasonMatch[1], 10);
-  }
-
-  if (seen.has(episodeUrl)) continue;
-  seen.add(episodeUrl);
-
-  const number = parseInt(numberMatch[1], 10);
-
-  const shownLabel = label
-    .replace(/\s*temporada\s*\d+/i, "")
-    .replace(/\s*FINAL\s*/i, "")
-    .trim();
-
-  episodeList.push({
-    id: slugFrom(episodeUrl),
-    ref: episodeUrl,
-    title: shownLabel || "Capítulo " + number,
-    season: currentSeason,
-    number
-  });
-}
 
   episodeList.sort((a, b) => a.number - b.number);
 
   log("episodes: " + episodeList.length + " capítulos en " + url);
 
-  // Si no se detectan capítulos, permitir abrir la página de la serie.
   if (!episodeList.length) {
     episodeList.push({
       id: slugFrom(url),
@@ -688,11 +809,9 @@ export async function resolve(ref) {
     throw new Error("Referencia no válida");
   }
 
-  // 1. Página del capítulo
   let result = await tryCapture(url);
   if (result) return result;
 
-  // 2. Iframes de los servidores
   const html = await getPage(url);
   const embeds = extractEmbeds(html, url);
 
@@ -706,7 +825,6 @@ export async function resolve(ref) {
     if (result) return result;
   }
 
-  // 3. URL directa en el HTML
   const direct = html.match(
     /https?:\/\/[^"'<>\\\s]+?\.(?:m3u8|mp4)(?:\?[^"'<>\\\s]*)?/i
   );
