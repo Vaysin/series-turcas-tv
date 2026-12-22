@@ -270,18 +270,18 @@ log("CATALOGO ANTES MAKEITEM: " + JSON.stringify({
     });
   }
 }
+
+log("ORIGEN EXTRACTITEMS: " + pageUrl);
+    
 log("HTML catálogo primeros 5000: " + html.slice(0, 5000));
-
 log("Primeras imágenes encontradas: " +
-  (html.match(/<img\b[^>]*>/gi) || []).slice(0, 5).join(" | ")
-);
-  log(
-    "extractItems: anchors=" + anchors +
+  (html.match(/<img\b[^>]*>/gi) || []).slice(0, 5).join(" | "));
+ 
+log("extractItems: anchors=" + anchors +
     " conImagen=" + withImg +
-    " items=" + found.size
-  );
+    " items=" + found.size);
 
-  return [...found.values()].slice(0, limit);
+return [...found.values()].slice(0, limit);
 }
 
 async function getPage(url) {
